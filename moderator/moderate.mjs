@@ -164,8 +164,8 @@ for (const doc of pending.docs) {
     const result = await moderateOne(doc, mode)
     console.log(`${doc.id}: ${result}`)
   } catch (err) {
-    if (err.status === 429) {
-      console.log('Gemini quota reached, stopping this run (will retry next run).')
+    if (err.status === 429 || err.status === 503) {
+      console.log('Gemini is busy or out of quota; stopping this run (will retry next run).')
       break
     }
     console.error(`${doc.id}: failed (${attempts}/${MAX_ATTEMPTS})`, err.message)
