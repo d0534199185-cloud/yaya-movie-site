@@ -68,6 +68,11 @@ async function moderateOne(doc, mode) {
   const ref = doc.ref
   const channelSnap = await db.collection('comedians').doc(s.channelId).get()
   const channel = channelSnap.data()
+  if (s.type === 'movie') {
+    // Movies are uploaded by the admin only (owner's decision).
+    await ref.update({ status: 'rejected', reason: 'העלאת סרטים שמורה למנהל האפליקציה. אפשר להעלות סטנדאפ ושורטס.', reviewedBy: 'ai' })
+    return 'rejected (movie)'
+  }
   if (!channel || channel.blocked) {
     await ref.update({ status: 'rejected', reason: 'הערוץ לא פעיל.', reviewedBy: 'ai' })
     return 'rejected (channel)'
