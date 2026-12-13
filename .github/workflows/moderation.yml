@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+    inputs:
+      selftest:
+        description: 'Only check that the Gemini key works'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -48,9 +53,14 @@ jobs:
         working-directory: moderator
         run: npm ci --no-audit --no-fund
 
+      - name: Gemini self-test
+        if: steps.secrets.outputs.ready == 'true' && inputs.selftest
+        working-directory: moderator
+        run: node moderate.mjs --selftest
+
       - name: Anything to do?
         id: check
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest
         working-directory: moderator
         run: node moderate.mjs --check
 

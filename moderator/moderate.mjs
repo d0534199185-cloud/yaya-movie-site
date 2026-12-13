@@ -20,6 +20,13 @@ const db = getFirestore()
 const pendingQuery = () => db.collection('submissions').where('status', '==', 'pending').limit(MAX_PER_RUN)
 const posterlessQuery = () => db.collection('content').where('poster', '==', null).limit(MAX_PER_RUN)
 
+if (process.argv.includes('--selftest')) {
+  // Confirms the Gemini key works (run manually from the Actions tab).
+  const out = await askGemini('Reply with decision "approve", reasonHe "בדיקה", adminNoteHe "בדיקה", whatItIs "בדיקה".', [], null)
+  console.log(`Gemini OK: ${out.decision}`)
+  process.exit(0)
+}
+
 if (process.argv.includes('--check')) {
   const [a, b] = await Promise.all([pendingQuery().get(), posterlessQuery().get()])
   const work = !a.empty || !b.empty
