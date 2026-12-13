@@ -16,6 +16,10 @@ on:
         description: 'Create the starter channels (once)'
         type: boolean
         default: false
+      diagnose:
+        description: 'List catalog videos and check each one can be read'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -57,6 +61,13 @@ jobs:
         working-directory: moderator
         run: npm ci --no-audit --no-fund
 
+      - name: Diagnose videos
+        if: steps.secrets.outputs.ready == 'true' && inputs.diagnose
+        working-directory: moderator
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          node diagnose.mjs
+
       - name: Create starter channels
         if: steps.secrets.outputs.ready == 'true' && inputs.seed_channels
         working-directory: moderator
@@ -69,7 +80,7 @@ jobs:
 
       - name: Anything to do?
         id: check
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose
         working-directory: moderator
         run: node moderate.mjs --check
 
