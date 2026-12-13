@@ -12,6 +12,10 @@ on:
         description: 'Only check that the Gemini key works'
         type: boolean
         default: false
+      seed_channels:
+        description: 'Create the starter channels (once)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -53,6 +57,11 @@ jobs:
         working-directory: moderator
         run: npm ci --no-audit --no-fund
 
+      - name: Create starter channels
+        if: steps.secrets.outputs.ready == 'true' && inputs.seed_channels
+        working-directory: moderator
+        run: node seed-channels.mjs
+
       - name: Gemini self-test
         if: steps.secrets.outputs.ready == 'true' && inputs.selftest
         working-directory: moderator
@@ -60,7 +69,7 @@ jobs:
 
       - name: Anything to do?
         id: check
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels
         working-directory: moderator
         run: node moderate.mjs --check
 
