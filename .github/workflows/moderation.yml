@@ -1,0 +1,81 @@
+name: AI moderation
+
+# Every 10 minutes: reviews new channel uploads with Gemini and adds missing
+# cover pictures. Free here because this repository is public; the secrets
+# (FIREBASE_SERVICE_ACCOUNT, GEMINI_API_KEY) stay private in the repo settings.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: moderation
+  cancel-in-progress: false
+
+jobs:
+  moderate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Secrets present?
+        id: secrets
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$GEMINI_API_KEY" ]; then
+            echo "Moderation secrets not set yet, skipping."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: moderator/package-lock.json
+
+      - name: Install
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: moderator
+        run: npm ci --no-audit --no-fund
+
+      - name: Anything to do?
+        id: check
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: moderator
+        run: node moderate.mjs --check
+
+      - name: Install ffmpeg
+        if: steps.check.outputs.work == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+
+      - name: Moderate
+        if: steps.check.outputs.work == 'true'
+        working-directory: moderator
+        run: node moderate.mjs
+
+  # GitHub pauses scheduled workflows after 60 days without commits; this keeps it alive.
+  keepalive:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commit if the repo has been quiet for 50 days
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $(( (now - last) / 86400 )) -ge 50 ]; then
+            git config user.name "yaya-bot"
+            git config user.email "yaya-bot@users.noreply.github.com"
+            git commit --allow-empty -m "keepalive"
+            git push
+          fi

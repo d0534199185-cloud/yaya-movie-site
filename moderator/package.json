@@ -1,0 +1,9 @@
+{
+  "name": "yaya-moderator",
+  "private": true,
+  "type": "module",
+  "description": "AI moderation of channel uploads for YAYA MOVIE (runs in GitHub Actions)",
+  "dependencies": {
+    "firebase-admin": "^14.6.0"
+  }
+}
