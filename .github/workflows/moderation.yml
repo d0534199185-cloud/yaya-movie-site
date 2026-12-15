@@ -1,7 +1,7 @@
 name: AI moderation
 
-# Every 10 minutes: reviews new channel uploads with Gemini and adds missing
-# cover pictures. Free here because this repository is public; the secrets
+# Every 10 minutes: reviews new channel uploads with Gemini, adds missing
+# cover pictures, and gives the first 25 sign-ups a free PRO month. Free here because this repository is public; the secrets
 # (FIREBASE_SERVICE_ACCOUNT, GEMINI_API_KEY) stay private in the repo settings.
 on:
   schedule:
@@ -77,6 +77,11 @@ jobs:
         if: steps.secrets.outputs.ready == 'true' && inputs.selftest
         working-directory: moderator
         run: node moderate.mjs --selftest
+
+      - name: Gift PRO to the first 25 sign-ups
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose
+        working-directory: moderator
+        run: node promo.mjs
 
       - name: Anything to do?
         id: check
