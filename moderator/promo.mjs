@@ -5,9 +5,15 @@
 import { cert, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore'
+import { createHash } from 'node:crypto'
 
-// Team accounts never take a slot.
-const EXCLUDED = new Set(['d0534199185@gmail.com', 'yayamovie4@gmail.com', 'p0556770188@gmail.com'])
+// Team accounts never take a slot (stored as SHA-256 of the email, so the emails stay private).
+const EXCLUDED = new Set([
+  'dd3594cec17d6ebf7260630fe67d14c3ead2234b20a9a0c3a29e423ce4b24900',
+  'd791fe4cbcf288bc012b7910155eee57ed15cc68ce6387ac012c54212ede0d45',
+  '5904e06eff8bf0346c3068c65c633a534ec83d988238fe80d801603add2d5436',
+])
+const isTeam = (email) => EXCLUDED.has(createHash('sha256').update((email || '').toLowerCase()).digest('hex'))
 const DEFAULTS = { active: true, limit: 25, months: 1, given: [], done: false }
 
 initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) })
@@ -31,7 +37,7 @@ do {
   pageToken = page.pageToken
 } while (pageToken)
 users.sort((a, b) => Date.parse(a.metadata.creationTime) - Date.parse(b.metadata.creationTime))
-const eligible = users.filter((u) => !EXCLUDED.has((u.email || '').toLowerCase())).slice(0, promo.limit)
+const eligible = users.filter((u) => !isTeam(u.email)).slice(0, promo.limit)
 
 const given = new Set(promo.given)
 let added = 0
