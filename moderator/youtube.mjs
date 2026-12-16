@@ -1,37 +1,31 @@
-// Streams chosen comedians' YouTube videos into the app (owner's decision, 16.12.2026).
+// Streams Israeli stand-up comedians' YouTube videos into the app (owner's decisions, 16.12.2026):
+//   all comedians, all their videos; ≤ 60 s → "short", longer → "standup"; no AI moderation.
 // Videos play only in YouTube's official embedded player; nothing is downloaded.
-//   ≤ 60 seconds → "short" (שורטס)      > 60 seconds → "standup" (סטנדאפ)
-// No AI moderation for these (owner's decision): they come from channels the owner picked.
 //
-// Each source either has a channelId, or a `search` used once to list candidate channels
-// in the log (nothing is imported until a channelId is set here).
-// State per source: youtubeSources/{id} (admin only). Items: content/yt_<videoId>.
-// An item the admin deleted is never added again (youtubeSeen/{videoId}).
+// Sources (moderator/comedians.mjs):
+//   • the Comedy Bar T.V club channel – each video goes to the comedian named in its title
+//     (no name → the "קומדי בר T.V" channel in the app);
+//   • comedians' own channels (checked by hand) – imported in full.
+// Each source is walked page by page with a saved cursor, so a run never re-reads the whole
+// channel. After the first full pass only new uploads are read.
+//
+// Firestore free plan (Spark): ~50K reads and 20K writes a day for the whole app, so this job
+// keeps its own daily budget (youtubeState/budget) and simply continues tomorrow.
+//
+// Data: content/yt_<videoId>, comedians/yt-<comedianId>, youtubeSources/<sourceId> (cursor),
+// youtubeDeleted/<videoId> (written by the app when an admin deletes a YouTube item: never re-added).
 import { cert, initializeApp } from 'firebase-admin/app'
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore'
-
-export const SOURCES = [
-  {
-    id: 'shahar-hason',
-    name: 'שחר חסון',
-    // His clips are published on the Comedy Bar T.V club channel, with other comedians.
-    search: 'קומדי בר T.V',
-    channelId: 'UCVbCUgpl_9DA0iUsS_rkIbQ', // קומדי בר T.V (@comedy_bar)
-    titleIncludes: ['שחר חסון', 'חסון'],
-  },
-  {
-    id: 'ori-hizkiya',
-    name: 'אורי חזקיה',
-    search: 'אורי חזקיה',
-    channelId: 'UCg-f-fRx5FlpK05ZpsZmUoQ', // אורי חזקיה - Ori Hizkiah (@orihizkiah)
-    titleIncludes: [],
-  },
-]
+import { COMEDIANS, COMEDY_BAR } from './comedians.mjs'
+import { appendToIndex, entryOf, rebuildIndex } from './search-index.mjs'
 
 const KEY = process.env.YOUTUBE_API_KEY
-const SHORT_MAX_SEC = 60
-const MAX_NEW_PER_RUN = 200
 const API = 'https://www.googleapis.com/youtube/v3'
+const SHORT_MAX_SEC = 60
+const DAILY_READS = 12000
+const DAILY_WRITES = 5000
+const PAGES_PER_SOURCE_PER_RUN = 6 // 300 videos
+const CLUB = { id: 'yt-comedy-bar', name: 'קומדי בר T.V' }
 
 if (!KEY) {
   console.log('youtube: YOUTUBE_API_KEY not set, skipping.')
@@ -41,156 +35,217 @@ if (!KEY) {
 initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) })
 const db = getFirestore()
 
+/* ── Daily budget ── */
+const budgetRef = db.doc('youtubeState/budget')
+const today = new Date().toISOString().slice(0, 10)
+const b0 = (await budgetRef.get()).data()
+const budget = b0?.day === today ? { ...b0 } : { day: today, reads: 0, writes: 0 }
+budget.reads += 1
+const canRead = (n) => budget.reads + n <= DAILY_READS
+const canWrite = (n) => budget.writes + n <= DAILY_WRITES
+
+/* ── YouTube API ── */
 async function yt(path, params) {
-  const url = `${API}/${path}?${new URLSearchParams({ ...params, key: KEY })}`
-  const res = await fetch(url)
+  const res = await fetch(`${API}/${path}?${new URLSearchParams({ ...params, key: KEY })}`)
   const json = await res.json()
   if (!res.ok) {
-    const reason = json?.error?.errors?.[0]?.reason || json?.error?.status || res.status
-    throw new Error(`YouTube API ${path}: ${reason} – ${json?.error?.message || ''}`)
+    const reason = json?.error?.errors?.[0]?.reason || res.status
+    throw Object.assign(new Error(`YouTube API ${path}: ${reason} – ${json?.error?.message || ''}`), { reason })
   }
   return json
 }
-
-function seconds(iso) {
+const seconds = (iso) => {
   const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || '')
   if (!m) return 0
   const [, d, h, mi, s] = m.map((x) => Number(x) || 0)
   return d * 86400 + h * 3600 + mi * 60 + s
 }
-
 const bestThumb = (t = {}) => (t.maxres || t.standard || t.high || t.medium || t.default || {}).url || null
 
-async function listCandidates(src) {
-  const r = await yt('search', { part: 'snippet', type: 'channel', q: src.search, maxResults: '6', regionCode: 'IL' })
-  const ids = r.items.map((i) => i.snippet.channelId)
-  const info = ids.length ? await yt('channels', { part: 'snippet,statistics', id: ids.join(',') }) : { items: [] }
-  console.log(`youtube: candidates for "${src.name}" (search "${src.search}"):`)
-  for (const c of info.items) {
-    console.log(
-      `  ${c.id} | ${c.snippet.title} | ${c.snippet.customUrl || ''} | subs ${c.statistics.subscriberCount} | videos ${c.statistics.videoCount}`,
-    )
+/* ── Comedians in the app ── */
+// Longest names first so a full name wins over a shorter name inside a title.
+const MATCHERS = COMEDIANS.flatMap((c) => [c.name, ...(c.aliases || [])].map((n) => [n, c])).sort(
+  (a, b) => b[0].length - a[0].length,
+)
+const comedianFor = (title) => MATCHERS.find(([n]) => title.includes(n))?.[1] || null
+
+const ensured = new Set()
+const newEntries = [] // for the search index
+async function ensureComedian(appId, name, photo, personal) {
+  if (ensured.has(appId)) return
+  ensured.add(appId)
+  const ref = db.doc(`comedians/${appId}`)
+  const snap = await ref.get()
+  budget.reads += 1
+  if (!snap.exists) {
+    await ref.set({
+      name,
+      nameLower: name.toLowerCase(),
+      bio: `סטנדאפ וקטעים של ${name} מיוטיוב.`,
+      photo: photo || null,
+      banner: null,
+      type: 'standup',
+      source: 'youtube',
+      createdAt: FieldValue.serverTimestamp(),
+    })
+    budget.writes += 1
+    console.log(`youtube: created channel "${name}"`)
+  } else if (personal && photo && !snap.data().photo) {
+    await ref.update({ photo })
+    budget.writes += 1
   }
 }
 
-async function ensureComedian(src, channel) {
-  const ref = db.doc(`comedians/yt-${src.id}`)
-  const snap = await ref.get()
-  if (snap.exists) return ref.id
-  // A shared club channel's picture is not the comedian's, so only a personal channel gives the photo.
-  const personal = !src.titleIncludes.length
-  await ref.set({
-    name: src.name,
-    nameLower: src.name.toLowerCase(),
-    bio: `קטעים של ${src.name} מיוטיוב.`,
-    photo: personal ? bestThumb(channel.snippet.thumbnails) : null,
-    banner: null,
-    type: 'standup',
-    source: 'youtube',
-    createdAt: FieldValue.serverTimestamp(),
-  })
-  console.log(`youtube: created channel "${src.name}"`)
-  return ref.id
-}
-
+/* ── One source ── */
 async function syncSource(src) {
   const stateRef = db.doc(`youtubeSources/${src.id}`)
   const state = (await stateRef.get()).data() || {}
+  budget.reads += 1
   const ch = await yt('channels', { part: 'snippet,contentDetails', id: src.channelId })
   const channel = ch.items?.[0]
   if (!channel) throw new Error(`channel ${src.channelId} not found`)
-  const comedianId = await ensureComedian(src, channel)
   const uploads = channel.contentDetails.relatedPlaylists.uploads
+  if (src.personal) await ensureComedian(`yt-${src.comedian.id}`, src.comedian.name, bestThumb(channel.snippet.thumbnails), true)
 
-  // Walk the uploads (newest first) until we reach what an earlier run already covered.
-  // Until the first full pass is done (backfillDone), always walk the whole channel.
-  const stopAt = state.backfillDone && state.newestPublishedAt ? Date.parse(state.newestPublishedAt) - 3 * 86400e3 : 0
-  const wanted = []
+  const backfilling = !state.backfillDone
+  let pageToken = backfilling ? state.cursor || undefined : undefined
+  const stopAt = !backfilling && state.newestPublishedAt ? Date.parse(state.newestPublishedAt) - 3 * 86400e3 : 0
   let newest = state.newestPublishedAt || null
-  let pageToken
+  let added = 0
   let pages = 0
-  outer: do {
+  let reachedEnd = false
+
+  while (pages < PAGES_PER_SOURCE_PER_RUN) {
+    if (!canRead(150) || !canWrite(120)) {
+      console.log(`youtube: daily budget reached (reads ${budget.reads}, writes ${budget.writes}) – continuing tomorrow`)
+      break
+    }
     const page = await yt('playlistItems', { part: 'snippet,contentDetails', playlistId: uploads, maxResults: '50', ...(pageToken ? { pageToken } : {}) })
     pages += 1
+    let old = false
+    const ids = []
     for (const it of page.items) {
       const at = it.contentDetails.videoPublishedAt || it.snippet.publishedAt
       if (!newest || Date.parse(at) > Date.parse(newest)) newest = at
-      if (stopAt && Date.parse(at) < stopAt) break outer
-      const title = it.snippet.title || ''
-      if (src.titleIncludes.length && !src.titleIncludes.some((w) => title.includes(w))) continue
-      wanted.push(it.contentDetails.videoId)
+      if (stopAt && Date.parse(at) < stopAt) {
+        old = true
+        break
+      }
+      ids.push(it.contentDetails.videoId)
+    }
+    // Already in the app, or deleted by an admin? (2 reads per video)
+    const fresh = []
+    if (ids.length) {
+      const refs = ids.flatMap((v) => [db.doc(`content/yt_${v}`), db.doc(`youtubeDeleted/${v}`)])
+      const snaps = await db.getAll(...refs)
+      budget.reads += refs.length
+      ids.forEach((v, k) => !snaps[2 * k].exists && !snaps[2 * k + 1].exists && fresh.push(v))
+    }
+    if (fresh.length) {
+      const vids = await yt('videos', { part: 'snippet,contentDetails,status', id: fresh.join(',') })
+      const batch = db.batch()
+      let n = 0
+      for (const v of vids.items) {
+        const dur = seconds(v.contentDetails.duration)
+        if (v.status.privacyStatus !== 'public' || v.status.embeddable === false || v.snippet.liveBroadcastContent !== 'none' || !dur) continue
+        const title = v.snippet.title || ''
+        let comedianId
+        if (src.personal) comedianId = `yt-${src.comedian.id}`
+        else {
+          const c = comedianFor(title)
+          comedianId = c ? `yt-${c.id}` : CLUB.id
+          // A club comedian's first picture is a frame from one of their videos (an admin can change it).
+          await ensureComedian(comedianId, c ? c.name : CLUB.name, c ? bestThumb(v.snippet.thumbnails) : bestThumb(channel.snippet.thumbnails), false)
+        }
+        const type = dur <= SHORT_MAX_SEC ? 'short' : 'standup'
+        const url = `https://www.youtube.com/watch?v=${v.id}`
+        const published = Timestamp.fromDate(new Date(v.snippet.publishedAt))
+        const doc = {
+          type,
+          title: title.slice(0, 80),
+          description: (v.snippet.description || '').slice(0, 400),
+          category: type === 'short' ? 'שורטס' : 'סטנדאפ',
+          comedianId,
+          access: 'free',
+          poster: bestThumb(v.snippet.thumbnails),
+          durationSec: dur,
+          video: { status: 'ready', provider: 'youtube', youtubeId: v.id, url, source: url },
+          source: 'youtube',
+          publishedAt: published,
+          createdAt: published,
+        }
+        batch.set(db.doc(`content/yt_${v.id}`), doc)
+        newEntries.push(entryOf(`yt_${v.id}`, doc))
+        n += 1
+      }
+      if (n) {
+        await batch.commit()
+        budget.writes += n
+        added += n
+      }
     }
     pageToken = page.nextPageToken
-  } while (pageToken && pages < 200)
-
-  // Skip videos we already have or that the admin deleted.
-  const fresh = []
-  for (let i = 0; i < wanted.length; i += 100) {
-    const ids = wanted.slice(i, i + 100)
-    const seen = await db.getAll(...ids.map((v) => db.doc(`youtubeSeen/${v}`)))
-    ids.forEach((v, k) => !seen[k].exists && fresh.push(v))
-  }
-  const batchIds = fresh.slice(0, MAX_NEW_PER_RUN)
-
-  let added = 0
-  let skipped = 0
-  for (let i = 0; i < batchIds.length; i += 50) {
-    const vids = await yt('videos', { part: 'snippet,contentDetails,status', id: batchIds.slice(i, i + 50).join(',') })
-    const batch = db.batch()
-    for (const v of vids.items) {
-      batch.set(db.doc(`youtubeSeen/${v.id}`), { source: src.id, at: FieldValue.serverTimestamp() })
-      const dur = seconds(v.contentDetails.duration)
-      if (
-        v.status.privacyStatus !== 'public' ||
-        v.status.embeddable === false ||
-        v.snippet.liveBroadcastContent !== 'none' ||
-        !dur
-      ) {
-        skipped += 1
-        continue
-      }
-      const type = dur <= SHORT_MAX_SEC ? 'short' : 'standup'
-      const url = `https://www.youtube.com/watch?v=${v.id}`
-      const published = Timestamp.fromDate(new Date(v.snippet.publishedAt))
-      batch.set(db.doc(`content/yt_${v.id}`), {
-        type,
-        title: (v.snippet.title || '').slice(0, 80),
-        description: (v.snippet.description || '').slice(0, 400),
-        category: type === 'short' ? 'שורטס' : 'סטנדאפ',
-        comedianId,
-        access: 'free',
-        poster: bestThumb(v.snippet.thumbnails),
-        durationSec: dur,
-        video: { status: 'ready', provider: 'youtube', youtubeId: v.id, url, source: url },
-        source: 'youtube',
-        publishedAt: published,
-        createdAt: published,
-      })
-      added += 1
+    if (old || !pageToken) {
+      reachedEnd = !pageToken
+      break
     }
-    await batch.commit()
   }
+
+  const done = state.backfillDone || (backfilling && reachedEnd)
   await stateRef.set(
     {
-      name: src.name,
       channelId: src.channelId,
+      name: src.comedian?.name || CLUB.name,
       newestPublishedAt: newest,
-      backfillDone: Boolean(state.backfillDone) || fresh.length <= MAX_NEW_PER_RUN,
+      backfillDone: Boolean(done),
+      cursor: backfilling && !reachedEnd ? pageToken || null : null,
       lastRunAt: FieldValue.serverTimestamp(),
+      ...(added ? { added: FieldValue.increment(added) } : {}),
     },
     { merge: true },
   )
-  console.log(`youtube: ${src.name}: +${added} (skipped ${skipped}, ${fresh.length - batchIds.length} left for next run)`)
+  budget.writes += 1
+  console.log(`youtube: ${src.comedian?.name || CLUB.name}: +${added} (${backfilling ? (done ? 'first pass done' : 'first pass continues') : 'new uploads'})`)
+  return added
 }
 
+const SOURCES = [
+  { id: 'comedy-bar', channelId: COMEDY_BAR, personal: false },
+  ...COMEDIANS.filter((c) => c.channelId).map((c) => ({ id: `ch-${c.id}`, channelId: c.channelId, personal: true, comedian: c })),
+]
+
 let failed = false
+let total = 0
 for (const src of SOURCES) {
+  if (!canRead(200) || !canWrite(150)) {
+    console.log('youtube: daily budget reached – the rest continues tomorrow')
+    break
+  }
   try {
-    if (!src.channelId) await listCandidates(src)
-    else await syncSource(src)
+    total += await syncSource(src)
   } catch (err) {
+    console.error(`youtube: ${src.id}: ${err.message}`)
+    if (err.reason === 'quotaExceeded') break
     failed = true
-    console.error(`youtube: ${src.name}: ${err.message}`)
   }
 }
+// Search index: a full rebuild once a day, otherwise append what was added now.
+try {
+  const meta = (await db.doc('searchIndex/meta').get()).data()
+  budget.reads += 1
+  const age = Date.now() - (meta?.rebuiltAt?.toMillis?.() ?? 0)
+  if (age > 20 * 3600e3) {
+    // Not counted in the import budget: it is the app's own daily cost (one read per item).
+    const r = await rebuildIndex(db)
+    console.log(`search index: rebuilt (${r.total} items, ${r.reads} reads)`)
+  } else if (newEntries.length) {
+    const r = await appendToIndex(db, newEntries)
+    budget.reads += r.reads
+    budget.writes += r.writes
+  }
+} catch (err) {
+  console.error(`search index: ${err.message}`)
+}
+await budgetRef.set({ ...budget, updatedAt: FieldValue.serverTimestamp() })
+console.log(`youtube: run done, +${total}; today reads ${budget.reads}/${DAILY_READS}, writes ${budget.writes}/${DAILY_WRITES}`)
 if (failed) process.exitCode = 1
