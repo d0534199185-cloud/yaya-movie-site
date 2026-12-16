@@ -10,7 +10,29 @@ initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT
 const db = getFirestore()
 const club = await db.collection('content').where('comedianId', '==', 'yt-comedy-bar').select('title').get()
 console.log(`club items: ${club.size}`)
+const fmt = (v) => `V | ${v.id} | ${v.snippet.channelTitle} (${v.snippet.channelId}) | ${v.contentDetails.duration} | cap ${v.contentDetails.caption} | lic ${v.status.license} | embed ${v.status.embeddable} | ${v.snippet.defaultAudioLanguage || ''} | ${v.snippet.title}`
 for (const name of NAMES) {
+  if (name.startsWith('v:')) {
+    const r = await yt('videos', { part: 'snippet,contentDetails,status', id: name.slice(2) })
+    for (const v of r.items || []) console.log(fmt(v))
+    if (!r.items?.length) console.log(`V | ${name} | not found`)
+    continue
+  }
+  if (name.startsWith('pl:')) {
+    const ids = []
+    let pageToken
+    do {
+      const pg = await yt('playlistItems', { part: 'contentDetails', playlistId: name.slice(3), maxResults: '50', ...(pageToken ? { pageToken } : {}) })
+      ids.push(...(pg.items || []).map((i) => i.contentDetails.videoId))
+      pageToken = pg.nextPageToken
+    } while (pageToken)
+    console.log(`PL | ${name} | ${ids.length} videos`)
+    for (let i = 0; i < ids.length; i += 50) {
+      const r = await yt('videos', { part: 'snippet,contentDetails,status', id: ids.slice(i, i + 50).join(',') })
+      for (const v of r.items || []) console.log(fmt(v))
+    }
+    continue
+  }
   if (name.startsWith('@')) {
     const h = await yt('channels', { part: 'snippet,statistics', forHandle: name })
     for (const ch of h.items || []) console.log(`C ${name} | ${ch.id} | ${ch.snippet.title} | subs ${ch.statistics.subscriberCount} | videos ${ch.statistics.videoCount} | ${(ch.snippet.description || "").replace(/\s+/g, " ").slice(0, 300)}`)
