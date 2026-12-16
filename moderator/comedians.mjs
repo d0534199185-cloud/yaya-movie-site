@@ -89,6 +89,8 @@ export const COMEDIANS = [
   { id: 'popcornflix', name: 'Popcornflix', channelId: 'UCVFYikepF-avelvuIaQ_lHA', kind: 'movies', channelType: 'movies', moderated: true, requireCaptions: true, subtitles: 'he' },
   { id: 'filmrise', name: 'FilmRise Movies', channelId: 'UC8IHAQMuiJdY6ALuhG7iU8Q', kind: 'movies', channelType: 'movies', moderated: true, requireCaptions: true, subtitles: 'he' },
   { id: 'maverick', name: 'Maverick Movies', channelId: 'UC2u3R3pjOiPZu4LtTlKkxdw', kind: 'movies', channelType: 'movies', moderated: true, requireCaptions: true, subtitles: 'he' },
+  // Owner: "a lot of action movies too" (16.12.2026) – the largest free-movie channel, mostly action.
+  { id: 'movie-central', name: 'Movie Central', channelId: 'UCGBzBkV-MinlBvHBzZawfLQ', kind: 'movies', channelType: 'movies', moderated: true, requireCaptions: true, subtitles: 'he' },
   // Israeli, in Hebrew (no translation needed): the public broadcaster's archive and the government film service.
   { id: 'kan-archive', name: 'כאן ארכיון', channelId: 'UCNeddAJjp9vxE4gcuQlc4WA', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
   { id: 'israel-film-service', name: 'שירות הסרטים הישראלי', channelId: 'UCo4fro-KAajzWRUpUWz-BJQ', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
