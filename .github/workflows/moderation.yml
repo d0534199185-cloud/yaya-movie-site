@@ -16,6 +16,10 @@ on:
         description: 'Create the starter channels (once)'
         type: boolean
         default: false
+      yt_discover:
+        description: 'One-off: analyze Comedy Bar titles'
+        type: boolean
+        default: false
       diagnose:
         description: 'List catalog videos and check each one can be read'
         type: boolean
@@ -78,13 +82,20 @@ jobs:
         working-directory: moderator
         run: node moderate.mjs --selftest
 
+      - name: YouTube discovery (one-off)
+        if: inputs.yt_discover
+        working-directory: moderator
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: node yt-discover.mjs
+
       - name: Gift PRO to the first 25 sign-ups
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover
         working-directory: moderator
         run: node promo.mjs
 
       - name: YouTube comedians (stream new videos)
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover
         continue-on-error: true
         working-directory: moderator
         env:
@@ -93,7 +104,7 @@ jobs:
 
       - name: Anything to do?
         id: check
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover
         working-directory: moderator
         run: node moderate.mjs --check
 
