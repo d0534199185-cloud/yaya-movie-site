@@ -22,8 +22,8 @@ import { appendToIndex, entryOf, rebuildIndex } from './search-index.mjs'
 const KEY = process.env.YOUTUBE_API_KEY
 const API = 'https://www.googleapis.com/youtube/v3'
 const SHORT_MAX_SEC = 60
-const DAILY_READS = 12000
-const DAILY_WRITES = 5000
+const DAILY_READS = 15000
+const DAILY_WRITES = 7000
 const PAGES_PER_SOURCE_PER_RUN = 6 // 300 videos
 const CLUB = { id: 'yt-comedy-bar', name: 'קומדי בר T.V' }
 
@@ -119,7 +119,9 @@ async function syncSource(src) {
   let reachedEnd = false
   let firstThumb = null
 
-  while (pages < PAGES_PER_SOURCE_PER_RUN) {
+  // A shared channel is mostly skipped by title (no Firestore cost), so it may read more pages.
+  const maxPages = src.comedian?.titleIncludes?.length ? 50 : PAGES_PER_SOURCE_PER_RUN
+  while (pages < maxPages) {
     if (!canRead(150) || !canWrite(120)) {
       console.log(`youtube: daily budget reached (reads ${budget.reads}, writes ${budget.writes}) – continuing tomorrow`)
       break
