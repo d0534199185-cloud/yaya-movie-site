@@ -8,7 +8,7 @@
 // Run with --check to only print whether there is work (used to skip installing ffmpeg).
 import { cert, initializeApp } from 'firebase-admin/app'
 import { FieldValue, getFirestore } from 'firebase-admin/firestore'
-import { askGemini, buildPrompt } from './gemini.mjs'
+import { askGemini, buildPrompt, buildYouTubePrompt } from './gemini.mjs'
 import { coverAt, dataUrlToBuffer, fetchBuffer, sampleVideo } from './media.mjs'
 
 const MAX_PER_RUN = 8
@@ -18,6 +18,9 @@ initializeApp({ credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT
 const db = getFirestore()
 
 const pendingQuery = () => db.collection('submissions').where('status', '==', 'pending').limit(MAX_PER_RUN)
+// YouTube clips from moderated channels (moderator/youtube.mjs): their own queue, so users' uploads are never stuck behind them.
+const YT_PER_RUN = 20
+const ytQuery = () => db.collection('submissions').where('status', '==', 'ytpending').limit(YT_PER_RUN)
 const posterlessQuery = () => db.collection('content').where('poster', '==', null).limit(MAX_PER_RUN)
 
 if (process.argv.includes('--selftest')) {
@@ -28,9 +31,9 @@ if (process.argv.includes('--selftest')) {
 }
 
 if (process.argv.includes('--check')) {
-  const [a, b] = await Promise.all([pendingQuery().get(), posterlessQuery().get()])
-  const work = !a.empty || !b.empty
-  console.log(`pending=${a.size} posterless=${b.size}`)
+  const [a, b, c] = await Promise.all([pendingQuery().get(), posterlessQuery().get(), ytQuery().get()])
+  const work = !a.empty || !b.empty || !c.empty
+  console.log(`pending=${a.size} posterless=${b.size} youtube=${c.size}`)
   if (process.env.GITHUB_OUTPUT) {
     const { appendFile } = await import('node:fs/promises')
     await appendFile(process.env.GITHUB_OUTPUT, `work=${work}\n`)
@@ -175,6 +178,68 @@ for (const doc of pending.docs) {
         aiAttempts: attempts,
         ...(giveUp ? { status: 'review', aiNote: `הבדיקה האוטומטית נכשלה ${attempts} פעמים (${String(err.message).slice(0, 120)}). צריך לבדוק ידנית.` } : {}),
       })
+      .catch(() => {})
+  }
+}
+
+/** A YouTube clip: Gemini watches it by URL (falls back to the cover picture). */
+async function moderateYouTube(doc) {
+  const s = doc.data()
+  const channel = (await db.collection('comedians').doc(s.channelId).get()).data() || { name: 'YouTube' }
+  let out
+  try {
+    out = await askGemini(buildYouTubePrompt({ channel, item: s, watched: true }), [], null, s.video.source || s.video.url)
+  } catch (err) {
+    if (err.status === 429 || err.status === 503) throw err
+    console.warn(`watching failed (${err.message}); using the cover`)
+    const img = s.poster ? await fetchBuffer(s.poster).catch(() => null) : null
+    out = await askGemini(buildYouTubePrompt({ channel, item: s, watched: false }), img ? [img] : [], null)
+  }
+  const note = `${out.whatItIs ? `${out.whatItIs}. ` : ''}${out.adminNoteHe || ''}`.slice(0, 500)
+  if (out.decision === 'approve') {
+    const id = doc.id // yt_<videoId>
+    await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(doc.ref)
+      if (!fresh.exists || fresh.data().status !== 'ytpending') return
+      tx.set(db.collection('content').doc(id), {
+        type: s.type,
+        title: s.title,
+        description: s.description || '',
+        category: s.category,
+        comedianId: s.channelId,
+        access: 'free',
+        poster: s.poster || null,
+        durationSec: s.youtube?.durationSec || null,
+        video: s.video,
+        source: 'youtube',
+        ...(s.youtube?.subtitles ? { subtitles: s.youtube.subtitles } : {}),
+        publishedAt: s.youtube?.publishedAt || FieldValue.serverTimestamp(),
+        createdAt: s.youtube?.publishedAt || FieldValue.serverTimestamp(),
+        submissionId: id,
+      })
+      tx.update(doc.ref, { status: 'approved', contentId: id, aiNote: note, reviewedBy: 'ai' })
+    })
+  } else if (out.decision === 'reject') {
+    await doc.ref.update({ status: 'rejected', reason: (out.reasonHe || 'לא מתאים').slice(0, 300), aiNote: note, reviewedBy: 'ai' })
+  } else {
+    await doc.ref.update({ status: 'review', aiNote: note, reviewedBy: 'ai' })
+  }
+  return out.decision
+}
+
+const yt = await ytQuery().get()
+for (const doc of yt.docs) {
+  const attempts = (doc.data().aiAttempts || 0) + 1
+  try {
+    console.log(`${doc.id}: ${await moderateYouTube(doc)}`)
+  } catch (err) {
+    if (err.status === 429 || err.status === 503) {
+      console.log('Gemini is busy or out of quota; YouTube clips continue next run.')
+      break
+    }
+    console.error(`${doc.id}: failed (${attempts}/${MAX_ATTEMPTS})`, err.message)
+    await doc.ref
+      .update({ aiAttempts: attempts, ...(attempts >= MAX_ATTEMPTS ? { status: 'review', aiNote: 'הבדיקה האוטומטית נכשלה. צריך לבדוק ידנית.' } : {}) })
       .catch(() => {})
   }
 }

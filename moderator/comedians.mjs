@@ -79,6 +79,9 @@ export const COMEDIANS = [
   { id: 'nadav-naveh', name: 'נדב נוה', aliases: ['נדב נווה'], channelId: 'UCiGXQyV2DMEFyt1agByOQEA' },
   { id: 'ben-ben-baruch', name: 'בן בן ברוך', channelId: 'UCS9efR2JL_zS4qkjG7BNCGA' },
   { id: 'sagi-kors', name: 'שגיא קורס', channelId: 'UCUi_xZWB3Ppa_AWitW6W9sw' },
+  // Not a comedian: a channel collecting Israeli TikTok clips (owner's request, 16.12.2026).
+  // Mixed content, so every video goes through the AI moderator first (moderated: true).
+  { id: 'tiktok-israel', name: 'טיקטוק ישראל', channelId: 'UCmaWni_9Bmk0TEMCZ3_zIlQ', moderated: true, channelType: 'general' },
   // Foreign comedians (owner's request, 16.12.2026): official channels only, with Hebrew
   // subtitles turned on in the player (YouTube's captions / auto-translate).
   // Kevin Hart: his own Laugh Out Loud Network channel, only videos with his name in the title.

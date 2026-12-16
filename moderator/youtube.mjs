@@ -71,7 +71,7 @@ const comedianFor = (title) => MATCHERS.find(([n]) => title.includes(n))?.[1] ||
 
 const ensured = new Set()
 const newEntries = [] // for the search index
-async function ensureComedian(appId, name, photo, personal) {
+async function ensureComedian(appId, name, photo, personal, type = 'standup') {
   if (ensured.has(appId)) return
   ensured.add(appId)
   const ref = db.doc(`comedians/${appId}`)
@@ -81,10 +81,10 @@ async function ensureComedian(appId, name, photo, personal) {
     await ref.set({
       name,
       nameLower: name.toLowerCase(),
-      bio: `סטנדאפ וקטעים של ${name} מיוטיוב.`,
+      bio: type === 'standup' ? `סטנדאפ וקטעים של ${name} מיוטיוב.` : `סרטונים מהערוץ ${name} ביוטיוב.`,
       photo: photo || null,
       banner: null,
-      type: 'standup',
+      type,
       source: 'youtube',
       createdAt: FieldValue.serverTimestamp(),
     })
@@ -107,7 +107,7 @@ async function syncSource(src) {
   const uploads = channel.contentDetails.relatedPlaylists.uploads
   if (src.personal) {
     const shared = src.comedian.titleIncludes?.length // a network's logo is not the comedian's picture
-    await ensureComedian(`yt-${src.comedian.id}`, src.comedian.name, shared ? null : bestThumb(channel.snippet.thumbnails), !shared)
+    await ensureComedian(`yt-${src.comedian.id}`, src.comedian.name, shared ? null : bestThumb(channel.snippet.thumbnails), !shared, src.comedian.channelType || 'standup')
   }
 
   const backfilling = !state.backfillDone
@@ -145,10 +145,16 @@ async function syncSource(src) {
     // Already in the app, or deleted by an admin? (2 reads per video)
     const fresh = []
     if (ids.length) {
-      const refs = ids.flatMap((v) => [db.doc(`content/yt_${v}`), db.doc(`youtubeDeleted/${v}`)])
+      // Moderated sources also check the moderation queue (submissions/yt_<id>).
+      const per = src.comedian?.moderated ? 3 : 2
+      const refs = ids.flatMap((v) => [
+        db.doc(`content/yt_${v}`),
+        db.doc(`youtubeDeleted/${v}`),
+        ...(per === 3 ? [db.doc(`submissions/yt_${v}`)] : []),
+      ])
       const snaps = await db.getAll(...refs)
       budget.reads += refs.length
-      ids.forEach((v, k) => !snaps[2 * k].exists && !snaps[2 * k + 1].exists && fresh.push(v))
+      ids.forEach((v, k) => snaps.slice(per * k, per * k + per).every((x) => !x.exists) && fresh.push(v))
     }
     if (fresh.length) {
       const vids = await yt('videos', { part: 'snippet,contentDetails,status', id: fresh.join(',') })
@@ -185,8 +191,26 @@ async function syncSource(src) {
           createdAt: published,
         }
         if (!firstThumb) firstThumb = bestThumb(v.snippet.thumbnails)
-        batch.set(db.doc(`content/yt_${v.id}`), doc)
-        newEntries.push(entryOf(`yt_${v.id}`, doc))
+        if (src.comedian?.moderated) {
+          // Waits for the AI moderator (moderate.mjs, status "ytpending"); published as content/yt_<id> if approved.
+          batch.set(db.doc(`submissions/yt_${v.id}`), {
+            type,
+            title: doc.title,
+            description: doc.description,
+            category: doc.category,
+            channelId: comedianId,
+            ownerUid: null,
+            poster: doc.poster,
+            video: doc.video,
+            source: 'youtube',
+            youtube: { durationSec: dur, publishedAt: published, ...(doc.subtitles ? { subtitles: doc.subtitles } : {}) },
+            status: 'ytpending',
+            createdAt: FieldValue.serverTimestamp(),
+          })
+        } else {
+          batch.set(db.doc(`content/yt_${v.id}`), doc)
+          newEntries.push(entryOf(`yt_${v.id}`, doc))
+        }
         n += 1
       }
       if (n) {
