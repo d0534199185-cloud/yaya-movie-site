@@ -16,6 +16,10 @@ on:
         description: 'Create the starter channels (once)'
         type: boolean
         default: false
+      yt_preview:
+        description: 'Dry run: list the movies that would be added'
+        type: boolean
+        default: false
       setup_indexes:
         description: 'One-off: create Firestore indexes'
         type: boolean
@@ -90,6 +94,13 @@ jobs:
         working-directory: moderator
         run: node moderate.mjs --selftest
 
+      - name: YouTube movies preview (dry run)
+        if: inputs.yt_preview
+        working-directory: moderator
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: node yt-preview.mjs
+
       - name: Firestore indexes (one-off)
         if: inputs.setup_indexes
         working-directory: moderator
@@ -104,12 +115,12 @@ jobs:
         run: node yt-discover.mjs
 
       - name: Gift PRO to the first 25 sign-ups
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover && !inputs.setup_indexes
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover && !inputs.setup_indexes && !inputs.yt_preview
         working-directory: moderator
         run: node promo.mjs
 
       - name: YouTube comedians (stream new videos)
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover && !inputs.setup_indexes
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover && !inputs.setup_indexes && !inputs.yt_preview
         continue-on-error: true
         working-directory: moderator
         env:
@@ -118,7 +129,7 @@ jobs:
 
       - name: Anything to do?
         id: check
-        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover && !inputs.setup_indexes
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose && !inputs.yt_discover && !inputs.setup_indexes && !inputs.yt_preview
         working-directory: moderator
         run: node moderate.mjs --check
 

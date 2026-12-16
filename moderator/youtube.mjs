@@ -17,6 +17,7 @@
 import { cert, initializeApp } from 'firebase-admin/app'
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore'
 import { COMEDIANS, COMEDY_BAR } from './comedians.mjs'
+import { genreFor } from './genres.mjs'
 import { appendToIndex, entryOf, rebuildIndex } from './search-index.mjs'
 
 const KEY = process.env.YOUTUBE_API_KEY
@@ -28,25 +29,7 @@ const PAGES_PER_SOURCE_PER_RUN = 6 // 300 videos
 const CLUB = { id: 'yt-comedy-bar', name: 'קומדי בר T.V' }
 const MOVIE_MIN_SEC = 40 * 60
 
-// The app's movie genres, guessed from YouTube's title, description and tags.
-const GENRES = [
-  ['דוקומנטרי', ['documentary', 'docu', 'דוקו', 'תיעודי', 'biography', 'history']],
-  ['משפחה', ['family', 'kids', 'children', 'animated', 'animation', 'cartoon', 'christmas', 'holiday', 'ילדים', 'משפחה', 'אנימציה']],
-  ['אקשן', ['action', 'martial arts', 'kung fu', 'war ', 'western', 'adventure', 'אקשן', 'פעולה', 'מלחמה']],
-  ['מתח', ['thriller', 'horror', 'crime', 'mystery', 'suspense', 'sci-fi', 'science fiction', 'מתח', 'אימה', 'פשע']],
-  ['קומדיה', ['comedy', 'comedies', 'funny', 'rom-com', 'קומדיה', 'מצחיק']],
-  ['דרמה', ['drama', 'romance', 'romantic', 'true story', 'דרמה', 'רומנטי']],
-]
-function genreFor(snippet, fallback) {
-  const text = `${snippet.title || ''} ${(snippet.tags || []).join(' ')} ${(snippet.description || '').slice(0, 600)}`.toLowerCase()
-  let best = null
-  let bestScore = 0
-  for (const [g, words] of GENRES) {
-    const score = words.reduce((n, w) => n + (text.split(w).length - 1), 0)
-    if (score > bestScore) [best, bestScore] = [g, score]
-  }
-  return best || fallback || 'דרמה'
-}
+
 
 if (!KEY) {
   console.log('youtube: YOUTUBE_API_KEY not set, skipping.')
