@@ -16,8 +16,8 @@
 // youtubeDeleted/<videoId> (written by the app when an admin deletes a YouTube item: never re-added).
 import { cert, initializeApp } from 'firebase-admin/app'
 import { FieldValue, Timestamp, getFirestore } from 'firebase-admin/firestore'
-import { COMEDIANS, COMEDY_BAR } from './comedians.mjs'
-import { genreFor } from './genres.mjs'
+import { COMEDIANS, COMEDY_BAR, EXTRA_VIDEOS } from './comedians.mjs'
+import { genreFor, titleKey } from './genres.mjs'
 import { appendToIndex, entryOf, rebuildIndex } from './search-index.mjs'
 
 const KEY = process.env.YOUTUBE_API_KEY
@@ -75,6 +75,7 @@ const comedianFor = (title) => MATCHERS.find(([n]) => title.includes(n))?.[1] ||
 
 const ensured = new Set()
 const newEntries = [] // for the search index
+const seenKeys = new Set() // movie titles handled in this run
 async function ensureComedian(appId, name, photo, personal, type = 'standup') {
   if (ensured.has(appId)) return
   ensured.add(appId)
@@ -182,6 +183,18 @@ async function syncSource(src) {
           // A club comedian's first picture is a frame from one of their videos (an admin can change it).
           await ensureComedian(comedianId, c ? c.name : CLUB.name, c ? bestThumb(v.snippet.thumbnails) : bestThumb(channel.snippet.thumbnails), false)
         }
+        // The same movie on two channels goes in once (owner's request): same title key → skip.
+        const key = isMovies ? titleKey(v.snippet.title) : null
+        if (key) {
+          if (seenKeys.has(key)) continue
+          const [inContent, inQueue] = await Promise.all([
+            db.collection('content').where('titleKey', '==', key).limit(1).get(),
+            db.collection('submissions').where('titleKey', '==', key).limit(1).get(),
+          ])
+          budget.reads += 2
+          seenKeys.add(key)
+          if (!inContent.empty || !inQueue.empty) continue
+        }
         const type = isMovies ? 'movie' : dur <= SHORT_MAX_SEC ? 'short' : 'standup'
         const url = `https://www.youtube.com/watch?v=${v.id}`
         const published = Timestamp.fromDate(new Date(v.snippet.publishedAt))
@@ -197,6 +210,7 @@ async function syncSource(src) {
           video: { status: 'ready', provider: 'youtube', youtubeId: v.id, url, source: url },
           source: 'youtube',
           ...(src.comedian?.subtitles ? { subtitles: src.comedian.subtitles } : {}),
+          ...(key ? { titleKey: key } : {}),
           publishedAt: published,
           createdAt: published,
         }
@@ -213,6 +227,7 @@ async function syncSource(src) {
             poster: doc.poster,
             video: doc.video,
             source: 'youtube',
+            ...(key ? { titleKey: key } : {}),
             youtube: {
               durationSec: dur,
               publishedAt: published,
@@ -296,6 +311,49 @@ for (const src of SOURCES) {
     failed = true
   }
 }
+/* ── Single videos the owner picked (comedians.mjs EXTRA_VIDEOS) ── */
+try {
+  const refs = EXTRA_VIDEOS.flatMap((x) => [db.doc(`content/yt_${x.id}`), db.doc(`youtubeDeleted/${x.id}`)])
+  const snaps = await db.getAll(...refs)
+  budget.reads += refs.length
+  const todo = EXTRA_VIDEOS.filter((x, k) => !snaps[2 * k].exists && !snaps[2 * k + 1].exists)
+  if (todo.length) {
+    const vids = await yt('videos', { part: 'snippet,contentDetails,status', id: todo.map((x) => x.id).join(',') })
+    const batch = db.batch()
+    for (const v of vids.items) {
+      const x = todo.find((t) => t.id === v.id)
+      if (v.status.embeddable === false || v.status.privacyStatus !== 'public') continue
+      const chId = `yt-${x.channel.id}`
+      await ensureComedian(chId, x.channel.name, null, false, x.type === 'movie' ? 'movies' : 'standup')
+      const url = `https://www.youtube.com/watch?v=${v.id}`
+      const published = Timestamp.fromDate(new Date(v.snippet.publishedAt))
+      const doc = {
+        type: x.type,
+        title: (v.snippet.title || '').slice(0, 80),
+        description: (v.snippet.description || '').slice(0, 400),
+        category: x.category,
+        comedianId: chId,
+        access: 'free',
+        poster: bestThumb(v.snippet.thumbnails),
+        durationSec: seconds(v.contentDetails.duration),
+        video: { status: 'ready', provider: 'youtube', youtubeId: v.id, url, source: url },
+        source: 'youtube',
+        titleKey: titleKey(v.snippet.title),
+        publishedAt: published,
+        createdAt: published,
+      }
+      batch.set(db.doc(`content/yt_${v.id}`), doc)
+      newEntries.push(entryOf(`yt_${v.id}`, doc))
+      budget.writes += 1
+      total += 1
+    }
+    await batch.commit()
+    console.log(`youtube: extra videos +${todo.length}`)
+  }
+} catch (err) {
+  console.error(`youtube: extra videos: ${err.message}`)
+}
+
 // Search index: a full rebuild once a day, otherwise append what was added now.
 try {
   const meta = (await db.doc('searchIndex/meta').get()).data()

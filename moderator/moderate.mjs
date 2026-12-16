@@ -217,6 +217,7 @@ async function moderateYouTube(doc) {
         video: s.video,
         source: 'youtube',
         ...(s.youtube?.subtitles ? { subtitles: s.youtube.subtitles } : {}),
+        ...(s.titleKey ? { titleKey: s.titleKey } : {}),
         publishedAt: s.youtube?.publishedAt || FieldValue.serverTimestamp(),
         createdAt: s.youtube?.publishedAt || FieldValue.serverTimestamp(),
         submissionId: id,

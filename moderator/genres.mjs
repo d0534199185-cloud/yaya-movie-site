@@ -1,7 +1,8 @@
 // The app's movie genres, guessed from YouTube's title, description and tags.
 export const GENRES = [
   ['דוקומנטרי', ['documentary', 'docu', 'דוקו', 'תיעודי', 'biography', 'history']],
-  ['משפחה', ['family', 'kids', 'children', 'animated', 'animation', 'cartoon', 'christmas', 'holiday', 'ילדים', 'משפחה', 'אנימציה']],
+  ['מצויר', ['animated', 'animation', 'cartoon', 'anime', 'מצויר', 'אנימציה']],
+  ['משפחה', ['family', 'kids', 'children', 'christmas', 'holiday', 'ילדים', 'משפחה']],
   ['אקשן', ['action', 'martial arts', 'kung fu', 'war ', 'western', 'adventure', 'military', 'army', 'soldier', 'commando', 'mercenary', 'assassin', 'fight', 'אקשן', 'פעולה', 'מלחמה']],
   ['מתח', ['thriller', 'horror', 'crime', 'mystery', 'suspense', 'sci-fi', 'science fiction', 'מתח', 'אימה', 'פשע']],
   ['קומדיה', ['comedy', 'comedies', 'funny', 'rom-com', 'קומדיה', 'מצחיק']],
@@ -23,4 +24,15 @@ export function genreFor(snippet, fallback) {
     if (score > bestScore) [best, bestScore] = [g, score]
   }
   return best || fallback || 'דרמה'
+}
+
+/** A movie's title without the channel's extras, to spot the same movie twice ("X | Full Movie | FilmRise" = "X"). */
+export function titleKey(title) {
+  return (title || '')
+    .toLowerCase()
+    .split(/\s[|–-]\s|\|/)[0]
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/\b(full|free|movie|film|hd|4k|english|official)\b|הסרט המלא|מדובב|מתורגם/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
 }

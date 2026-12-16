@@ -94,9 +94,21 @@ export const COMEDIANS = [
   // Israeli, in Hebrew (no translation needed): the public broadcaster's archive and the government film service.
   { id: 'kan-archive', name: 'כאן ארכיון', channelId: 'UCNeddAJjp9vxE4gcuQlc4WA', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
   { id: 'israel-film-service', name: 'שירות הסרטים הישראלי', channelId: 'UCo4fro-KAajzWRUpUWz-BJQ', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
+  { id: 'benhak', name: 'דיבוב מצחיק', channelId: 'UCtW57MnVTV4u5_vJI_wIApw' }, // @benhak, owner's request
   // Foreign comedians (owner's request, 16.12.2026): official channels only, with Hebrew
   // subtitles turned on in the player (YouTube's captions / auto-translate).
   // Kevin Hart: his own Laugh Out Loud Network channel, only videos with his name in the title.
   { id: 'kevin-hart', name: 'קווין הארט', channelId: 'UCLRmIdRJgLfmdpJufmBhBuA', titleIncludes: ['Kevin Hart'], subtitles: 'he' },
   { id: 'yohay-sponder', name: 'יוחאי ספונדר', channelId: 'UC-9wDB8k1WRfMKnHk3XW4Qw' },
+]
+
+// Single videos the owner asked for (16.12.2026), from official channels only: each goes in as
+// given, with no AI check (the owner picked them). Disney Junior Israel, ערוץ הופ!, ערוץ בייבי.
+export const EXTRA_VIDEOS = [
+  ...['DC88JxtAVks', 'weNxMDuZQ7Q', '_7LDTcMqMw4', 'bwbE61dVRN8', 'bFn7CQ54WK8', 'Y-gobEXfQqE', 'h20BFP6Hnvk', '47wRIA4b6ks', 'mMA976-cEyg', 'ATGtMw0XWC4', 'IXX2-oP4ZEg', 'e4sFL9znVKk', 'gk2GHmXemZQ'].map(
+    (id) => ({ id, type: 'movie', category: 'מצויר', channel: { id: 'disney-junior-il', name: 'Disney Junior Israel' } }),
+  ),
+  { id: 'EW7SLjuA624', type: 'movie', category: 'מצויר', channel: { id: 'hop', name: 'ערוץ הופ!' } },
+  { id: 'mQ267fcta6c', type: 'movie', category: 'מצויר', channel: { id: 'baby-tv-il', name: 'ערוץ בייבי' } },
+  { id: 'i-XmQJvz154', type: 'movie', category: 'מצויר', channel: { id: 'baby-tv-il', name: 'ערוץ בייבי' } },
 ]
