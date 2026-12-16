@@ -83,6 +83,14 @@ jobs:
         working-directory: moderator
         run: node promo.mjs
 
+      - name: YouTube comedians (stream new videos)
+        if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose
+        continue-on-error: true
+        working-directory: moderator
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: node youtube.mjs
+
       - name: Anything to do?
         id: check
         if: steps.secrets.outputs.ready == 'true' && !inputs.selftest && !inputs.seed_channels && !inputs.diagnose
