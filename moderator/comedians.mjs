@@ -72,5 +72,10 @@ export const COMEDIANS = [
   { id: 'mekushkashim', name: 'מקושקשים' },
   // Comedians with their own channel (not in the club's titles).
   { id: 'ori-hizkiya', name: 'אורי חזקיה', channelId: 'UCg-f-fRx5FlpK05ZpsZmUoQ' },
+  // Added by the owner, 16.12.2026.
+  { id: 'amir-moyal', name: 'אמיר מויאל', channelId: 'UCfnkJQRla5jK2I5W7qLI6QA' },
+  { id: 'underdos', name: 'אנדרדוס', channelId: 'UCBgrXv7RnYqMA3oKIY033AQ' },
+  { id: 'yair-yaakobi', name: 'יאיר יעקבי', channelId: 'UC7g8OIE6BXD-dECXDL6BGow' },
+  { id: 'nadav-naveh', name: 'נדב נוה', aliases: ['נדב נווה'], channelId: 'UCiGXQyV2DMEFyt1agByOQEA' },
   { id: 'yohay-sponder', name: 'יוחאי ספונדר', channelId: 'UC-9wDB8k1WRfMKnHk3XW4Qw' },
 ]
