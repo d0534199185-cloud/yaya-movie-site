@@ -214,6 +214,12 @@ const SOURCES = [
   ...COMEDIANS.filter((c) => c.channelId).map((c) => ({ id: `ch-${c.id}`, channelId: c.channelId, personal: true, comedian: c })),
 ]
 
+// Newly added comedians first (so a request like "add X" shows up today), then the rest.
+const states = await db.getAll(...SOURCES.map((x) => db.doc(`youtubeSources/${x.id}`)))
+budget.reads += SOURCES.length
+const isNew = new Map(SOURCES.map((x, k) => [x.id, !states[k].exists]))
+SOURCES.sort((a, b) => isNew.get(b.id) - isNew.get(a.id))
+
 let failed = false
 let total = 0
 for (const src of SOURCES) {
