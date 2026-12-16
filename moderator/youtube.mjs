@@ -16,14 +16,14 @@ export const SOURCES = [
     name: 'שחר חסון',
     // His clips are published on the Comedy Bar T.V club channel, with other comedians.
     search: 'קומדי בר T.V',
-    channelId: null,
+    channelId: 'UCVbCUgpl_9DA0iUsS_rkIbQ', // קומדי בר T.V (@comedy_bar)
     titleIncludes: ['שחר חסון', 'חסון'],
   },
   {
     id: 'ori-hizkiya',
     name: 'אורי חזקיה',
     search: 'אורי חזקיה',
-    channelId: null,
+    channelId: 'UCg-f-fRx5FlpK05ZpsZmUoQ', // אורי חזקיה - Ori Hizkiah (@orihizkiah)
     titleIncludes: [],
   },
 ]
