@@ -1,0 +1,33 @@
+name: Publish Firestore rules
+
+# Publishes firestore/firestore.rules.template when it changes (or by hand).
+# The admin list is taken from the live rules, never from this public repo.
+on:
+  push:
+    branches: [main]
+    paths: ['firestore/firestore.rules.template']
+  workflow_dispatch:
+
+concurrency:
+  group: firestore-rules
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: moderator/package-lock.json
+      - name: Install
+        working-directory: moderator
+        run: npm ci --no-audit --no-fund
+      - name: Publish
+        working-directory: moderator
+        run: node deploy-rules.mjs

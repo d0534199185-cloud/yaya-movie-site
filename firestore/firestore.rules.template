@@ -1,0 +1,304 @@
+rules_version = '2';
+
+// YAYA MOVIE – Firestore security rules.
+// Paste into Firebase console › Firestore Database › Rules › Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    // Admin list lives only here, on the server – it is not shipped in the app.
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in __ADMIN_EMAILS__;
+    }
+
+    function str(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // ── Public profile: the ONLY user data other users can see (name + photo) ──
+    function validProfile(d) {
+      return d.keys().hasOnly(['displayName', 'displayNameLower', 'avatar', 'createdAt', 'updatedAt'])
+        && d.displayName is string
+        && d.displayName.trim().size() >= 2
+        && d.displayName.size() <= 30
+        && (d.get('displayNameLower', null) == null || d.displayNameLower == d.displayName.lower())
+        && (d.get('avatar', null) == null || str(d.avatar, 200000));
+    }
+
+    match /profiles/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && me() == uid && validProfile(request.resource.data);
+      allow delete: if signedIn() && me() == uid; // account deletion
+    }
+
+    // ── Private data (email): its owner and the app's admins may read it ──
+    // (admins see users' emails – owner's decision, disclosed in the privacy policy)
+    match /users_private/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow create, update: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['email'])
+        && request.resource.data.email == request.auth.token.email;
+      allow delete: if signedIn() && me() == uid; // account deletion
+    }
+
+    // ── Email lookup for starting a chat ──
+    // `get` of ONE exact address only; `list` is denied, so nobody can browse
+    // or collect emails. The document holds just the uid, never other details.
+    match /emailIndex/{email} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if signedIn()
+        && email == request.auth.token.email.lower()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == me();
+      allow delete: if signedIn() && resource.data.uid == me();
+    }
+
+    // ── Per-user private lists ──
+    match /users/{uid}/{list}/{itemId} {
+      allow read, write: if signedIn() && me() == uid
+        && list in ['following', 'myList', 'progress', 'blocked', 'podcasts'];
+    }
+
+    // ── Channels (the `comedians` collection) ──
+    // The admin manages every channel. A user may own ONE channel whose id is
+    // their uid; they cannot unblock it or hand it to someone else.
+    function validChannel(d) {
+      return d.keys().hasOnly(['name', 'nameLower', 'bio', 'photo', 'banner', 'type', 'ownerUid', 'blocked', 'createdAt'])
+        && d.name is string && d.name.trim().size() >= 2 && d.name.size() <= 40
+        && (d.get('nameLower', null) == null || d.nameLower == d.name.lower())
+        && (d.get('bio', null) == null || str(d.bio, 300))
+        && (d.get('photo', null) == null || str(d.photo, 200000))
+        && (d.get('banner', null) == null || str(d.banner, 400000))
+        && d.get('type', 'standup') in ['standup', 'movies', 'general'];
+    }
+
+    function myChannelOpen() {
+      return exists(/databases/$(database)/documents/comedians/$(me()))
+        && get(/databases/$(database)/documents/comedians/$(me())).data.get('blocked', false) == false;
+    }
+
+    match /comedians/{id} {
+      allow read: if signedIn();
+      // Users' channels: stand-up or general only (movies are uploaded by the admin only).
+      allow create: if isAdmin() || (signedIn() && id == me()
+        && validChannel(request.resource.data)
+        && request.resource.data.type in ['standup', 'general']
+        && request.resource.data.ownerUid == me()
+        && request.resource.data.get('blocked', false) == false);
+      allow update: if isAdmin() || (signedIn() && id == me()
+        && resource.data.get('ownerUid', null) == me()
+        && validChannel(request.resource.data)
+        && request.resource.data.type in ['standup', 'general']
+        && request.resource.data.ownerUid == me()
+        && request.resource.data.get('blocked', false) == resource.data.get('blocked', false));
+      allow delete: if isAdmin() || (signedIn() && id == me() && resource.data.get('ownerUid', null) == me());
+    }
+
+    // ── Uploads waiting for moderation ──
+    // Users add to their own channel only; the AI moderator (server key) and
+    // the admin approve them. Nobody else can see a pending upload.
+    function validSubmission(d) {
+      return d.keys().hasOnly(['ownerUid', 'channelId', 'type', 'title', 'description', 'category', 'poster', 'video', 'status', 'createdAt'])
+        && d.type in ['standup', 'short'] // users never upload movies
+        && d.title is string && d.title.trim().size() >= 2 && d.title.size() <= 80
+        && (d.get('description', null) == null || str(d.description, 600))
+        && (d.get('category', null) == null || str(d.category, 40))
+        && (d.get('poster', null) == null || str(d.poster, 300000))
+        && d.video is map && d.video.status == 'ready' && str(d.video.url, 600);
+    }
+
+    match /submissions/{id} {
+      allow read: if signedIn() && (resource.data.ownerUid == me() || isAdmin());
+      allow create: if signedIn()
+        && validSubmission(request.resource.data)
+        && request.resource.data.ownerUid == me()
+        && request.resource.data.channelId == me()
+        && request.resource.data.status == 'pending'
+        && myChannelOpen();
+      allow update: if isAdmin();
+      allow delete: if signedIn() && (resource.data.ownerUid == me() || isAdmin());
+    }
+
+    // ── YouTube streaming (server job: moderator/youtube.mjs) ──
+    // Compact list of all content for search and admin lists; written only by the server.
+    match /searchIndex/{id} {
+      allow read: if signedIn();
+    }
+    // A YouTube item an admin deleted: the server never adds it again.
+    match /youtubeDeleted/{videoId} {
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['at']);
+    }
+
+    // ── PRO (PayBox, approved by hand): only the admin turns PRO on or off ──
+    match /pro/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow write: if isAdmin()
+        && (request.resource == null
+            || (request.resource.data.keys().hasOnly(['until', 'plan', 'updatedAt'])
+                && request.resource.data.until is timestamp
+                && request.resource.data.plan in ['1m', '2m', 'gift']));
+    }
+
+    // Gift campaigns ("25 הנרשמים הראשונים"): run by the server job, seen and paused by the admin.
+    match /promos/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // "שילמתי": the user files a pending request; only the admin decides it.
+    match /proRequests/{id} {
+      allow read: if signedIn() && (resource.data.uid == me() || isAdmin());
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'plan', 'price', 'payer', 'status', 'createdAt'])
+        && request.resource.data.uid == me()
+        && request.resource.data.status == 'pending'
+        && ((request.resource.data.plan == '1m' && request.resource.data.price == 20)
+            || (request.resource.data.plan == '2m' && request.resource.data.price == 30))
+        && str(request.resource.data.payer, 80)
+        && request.resource.data.payer.size() >= 2
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt', 'until'])
+        && request.resource.data.status in ['approved', 'rejected'];
+      allow delete: if isAdmin()
+        || (signedIn() && resource.data.uid == me() && resource.data.status == 'pending');
+    }
+
+    // ── Moderation settings: everyone signed in reads, only the admin writes ──
+    match /settings/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // ── Catalog: everyone signed in reads, only the admin writes ──
+    // (approved uploads are written by the admin or the AI moderator; the
+    // channel owner may remove their own published item)
+    match /content/{id} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin();
+      allow delete: if isAdmin() || (signedIn() && resource.data.get('ownerUid', null) == me());
+
+      match /likes/{uid} {
+        allow read: if signedIn();
+        allow create: if signedIn() && me() == uid && request.resource.data.keys().hasOnly(['createdAt']);
+        allow delete: if signedIn() && me() == uid;
+      }
+
+      match /comments/{commentId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'text', 'createdAt'])
+          && request.resource.data.uid == me()
+          && str(request.resource.data.text, 500)
+          && request.resource.data.text.size() > 0;
+        allow delete: if signedIn() && (resource.data.uid == me() || isAdmin());
+      }
+    }
+
+    // ── Chat (1:1) ──
+    function isMember(chat) {
+      return me() in chat.members;
+    }
+
+    function otherOf(members) {
+      return members[0] == me() ? members[1] : members[0];
+    }
+
+    function blockedBy(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)/blocked/$(me()));
+    }
+
+    match /chats/{chatId} {
+      // resource == null lets the app check whether a chat exists before creating it.
+      allow get: if signedIn() && (resource == null || isMember(resource.data));
+      allow list: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && me() in request.resource.data.members
+        && chatId == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && !blockedBy(otherOf(request.resource.data.members));
+      // Members may only update the summary fields (last message, read marks).
+      allow update: if signedIn() && isMember(resource.data)
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'lastRead']);
+      // (lastMessage may be cleared to null when its author deletes their account)
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function chat() {
+          return get(/databases/$(database)/documents/chats/$(chatId)).data;
+        }
+        allow read: if signedIn() && isMember(chat());
+        allow create: if signedIn() && isMember(chat())
+          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt', 'replyTo', 'mentions'])
+          && request.resource.data.from == me()
+          && str(request.resource.data.text, 2000)
+          && request.resource.data.text.size() > 0
+          && (request.resource.data.get('replyTo', null) == null
+              || (request.resource.data.replyTo is map
+                  && request.resource.data.replyTo.keys().hasOnly(['id', 'from', 'text'])
+                  && str(request.resource.data.replyTo.text, 200)))
+          && (request.resource.data.get('mentions', null) == null
+              || (request.resource.data.mentions is list && request.resource.data.mentions.size() <= 2))
+          && !blockedBy(otherOf(chat().members));
+        // Emoji reactions: a member may only set or remove THEIR OWN reaction.
+        allow update: if signedIn() && isMember(chat())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && request.resource.data.reactions is map
+          && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([me()])
+          && (!(me() in request.resource.data.reactions) || str(request.resource.data.reactions[me()], 16));
+        // Senders may delete their own messages (used by account deletion).
+        allow delete: if signedIn() && resource.data.from == me();
+      }
+    }
+
+    // ── Support: a user writes to "צוות YAYA"; admins answer anonymously ──
+    // One thread per user (id == uid). Messages carry fromAdmin, never the
+    // admin's identity, so users can't tell which admin answered.
+    match /support/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow create, update: if signedIn() && (me() == uid || isAdmin())
+        && request.resource.data.keys().hasOnly(['lastText', 'lastFromAdmin', 'updatedAt', 'userUnread', 'adminUnread'])
+        && str(request.resource.data.lastText, 200);
+      allow delete: if signedIn() && (me() == uid || isAdmin());
+
+      match /messages/{id} {
+        allow read: if signedIn() && (me() == uid || isAdmin());
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['fromAdmin', 'text', 'createdAt'])
+          && str(request.resource.data.text, 2000) && request.resource.data.text.size() > 0
+          && ((me() == uid && request.resource.data.fromAdmin == false)
+              || (isAdmin() && request.resource.data.fromAdmin == true));
+        allow update: if false;
+        allow delete: if signedIn() && (me() == uid || isAdmin());
+      }
+    }
+
+    // ── Reports: anyone signed in can file one; only the admin reads them ──
+    match /reports/{id} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['reporter', 'reportedUid', 'chatId', 'contentId', 'channelId', 'reason', 'createdAt'])
+        && request.resource.data.reporter == me()
+        && str(request.resource.data.reason, 500);
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // Lets the app ask "am I an admin?" – only admins may read here.
+    match /adminCheck/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+  }
+}
