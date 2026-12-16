@@ -11,6 +11,12 @@ const db = getFirestore()
 const club = await db.collection('content').where('comedianId', '==', 'yt-comedy-bar').select('title').get()
 console.log(`club items: ${club.size}`)
 for (const name of NAMES) {
+  if (name.startsWith('@')) {
+    const h = await yt('channels', { part: 'snippet,statistics', forHandle: name })
+    for (const ch of h.items || []) console.log(`C ${name} | ${ch.id} | ${ch.snippet.title} | ${ch.snippet.customUrl || ''} | subs ${ch.statistics.subscriberCount} | videos ${ch.statistics.videoCount}`)
+    if (!h.items?.length) console.log(`C ${name} | not found`)
+    continue
+  }
   const hits = club.docs.filter((d) => (d.data().title || '').includes(name))
   console.log(`M ${name}: ${hits.length} club videos${hits[0] ? ` e.g. "${hits[0].data().title}"` : ''}`)
   const r = await yt('search', { part: 'snippet', type: 'channel', q: name, maxResults: '5', regionCode: 'IL' })
