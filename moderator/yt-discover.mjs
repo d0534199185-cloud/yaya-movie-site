@@ -13,7 +13,7 @@ console.log(`club items: ${club.size}`)
 for (const name of NAMES) {
   if (name.startsWith('@')) {
     const h = await yt('channels', { part: 'snippet,statistics', forHandle: name })
-    for (const ch of h.items || []) console.log(`C ${name} | ${ch.id} | ${ch.snippet.title} | ${ch.snippet.customUrl || ''} | subs ${ch.statistics.subscriberCount} | videos ${ch.statistics.videoCount}`)
+    for (const ch of h.items || []) console.log(`C ${name} | ${ch.id} | ${ch.snippet.title} | subs ${ch.statistics.subscriberCount} | videos ${ch.statistics.videoCount} | ${(ch.snippet.description || "").replace(/\s+/g, " ").slice(0, 300)}`)
     if (!h.items?.length) console.log(`C ${name} | not found`)
     continue
   }
