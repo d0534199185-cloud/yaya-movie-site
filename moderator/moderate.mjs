@@ -8,7 +8,7 @@
 // Run with --check to only print whether there is work (used to skip installing ffmpeg).
 import { cert, initializeApp } from 'firebase-admin/app'
 import { FieldValue, getFirestore } from 'firebase-admin/firestore'
-import { askGemini, buildPrompt, buildYouTubePrompt } from './gemini.mjs'
+import { askGemini, buildMoviePrompt, buildPrompt, buildYouTubePrompt } from './gemini.mjs'
 import { coverAt, dataUrlToBuffer, fetchBuffer, sampleVideo } from './media.mjs'
 
 const MAX_PER_RUN = 8
@@ -188,7 +188,11 @@ async function moderateYouTube(doc) {
   const channel = (await db.collection('comedians').doc(s.channelId).get()).data() || { name: 'YouTube' }
   let out
   try {
-    out = await askGemini(buildYouTubePrompt({ channel, item: s, watched: true }), [], null, s.video.source || s.video.url)
+    if (s.type === 'movie') {
+      // A full movie is too long to watch on the free plan: judged by its cover and details.
+      const img = s.poster ? await fetchBuffer(s.poster).catch(() => null) : null
+      out = await askGemini(buildMoviePrompt({ channel, item: s }), img ? [img] : [], null)
+    } else out = await askGemini(buildYouTubePrompt({ channel, item: s, watched: true }), [], null, s.video.source || s.video.url)
   } catch (err) {
     if (err.status === 429 || err.status === 503) throw err
     console.warn(`watching failed (${err.message}); using the cover`)

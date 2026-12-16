@@ -82,6 +82,16 @@ export const COMEDIANS = [
   // Not a comedian: a channel collecting Israeli TikTok clips (owner's request, 16.12.2026).
   // Mixed content, so every video goes through the AI moderator first (moderated: true).
   { id: 'tiktok-israel', name: 'טיקטוק ישראל', channelId: 'UCmaWni_9Bmk0TEMCZ3_zIlQ', moderated: true, channelType: 'general' },
+  // ── Free, licensed movie channels (owner's request, 16.12.2026) → the Movies tab.
+  // kind 'movies': only videos of 40+ minutes become movies; requireCaptions = only movies that
+  // have subtitles (shown in Hebrew via YouTube's translation); every movie goes through the AI
+  // moderator (owner: "everything except sexual content").
+  { id: 'popcornflix', name: 'Popcornflix', channelId: 'UCVFYikepF-avelvuIaQ_lHA', kind: 'movies', channelType: 'movies', moderated: true, requireCaptions: true, subtitles: 'he' },
+  { id: 'filmrise', name: 'FilmRise Movies', channelId: 'UC8IHAQMuiJdY6ALuhG7iU8Q', kind: 'movies', channelType: 'movies', moderated: true, requireCaptions: true, subtitles: 'he' },
+  { id: 'maverick', name: 'Maverick Movies', channelId: 'UC2u3R3pjOiPZu4LtTlKkxdw', kind: 'movies', channelType: 'movies', moderated: true, requireCaptions: true, subtitles: 'he' },
+  // Israeli, in Hebrew (no translation needed): the public broadcaster's archive and the government film service.
+  { id: 'kan-archive', name: 'כאן ארכיון', channelId: 'UCNeddAJjp9vxE4gcuQlc4WA', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
+  { id: 'israel-film-service', name: 'שירות הסרטים הישראלי', channelId: 'UCo4fro-KAajzWRUpUWz-BJQ', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
   // Foreign comedians (owner's request, 16.12.2026): official channels only, with Hebrew
   // subtitles turned on in the player (YouTube's captions / auto-translate).
   // Kevin Hart: his own Laugh Out Loud Network channel, only videos with his name in the title.

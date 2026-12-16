@@ -26,6 +26,27 @@ const DAILY_READS = 15000
 const DAILY_WRITES = 7000
 const PAGES_PER_SOURCE_PER_RUN = 6 // 300 videos
 const CLUB = { id: 'yt-comedy-bar', name: 'קומדי בר T.V' }
+const MOVIE_MIN_SEC = 40 * 60
+
+// The app's movie genres, guessed from YouTube's title, description and tags.
+const GENRES = [
+  ['דוקומנטרי', ['documentary', 'docu', 'דוקו', 'תיעודי', 'biography', 'history']],
+  ['משפחה', ['family', 'kids', 'children', 'animated', 'animation', 'cartoon', 'christmas', 'holiday', 'ילדים', 'משפחה', 'אנימציה']],
+  ['אקשן', ['action', 'martial arts', 'kung fu', 'war ', 'western', 'adventure', 'אקשן', 'פעולה', 'מלחמה']],
+  ['מתח', ['thriller', 'horror', 'crime', 'mystery', 'suspense', 'sci-fi', 'science fiction', 'מתח', 'אימה', 'פשע']],
+  ['קומדיה', ['comedy', 'comedies', 'funny', 'rom-com', 'קומדיה', 'מצחיק']],
+  ['דרמה', ['drama', 'romance', 'romantic', 'true story', 'דרמה', 'רומנטי']],
+]
+function genreFor(snippet, fallback) {
+  const text = `${snippet.title || ''} ${(snippet.tags || []).join(' ')} ${(snippet.description || '').slice(0, 600)}`.toLowerCase()
+  let best = null
+  let bestScore = 0
+  for (const [g, words] of GENRES) {
+    const score = words.reduce((n, w) => n + (text.split(w).length - 1), 0)
+    if (score > bestScore) [best, bestScore] = [g, score]
+  }
+  return best || fallback || 'דרמה'
+}
 
 if (!KEY) {
   console.log('youtube: YOUTUBE_API_KEY not set, skipping.')
@@ -163,6 +184,12 @@ async function syncSource(src) {
       for (const v of vids.items) {
         const dur = seconds(v.contentDetails.duration)
         if (v.status.privacyStatus !== 'public' || v.status.embeddable === false || v.snippet.liveBroadcastContent !== 'none' || !dur) continue
+        const isMovies = src.comedian?.kind === 'movies'
+        if (isMovies) {
+          if (dur < MOVIE_MIN_SEC) continue // trailers and clips
+          if (src.comedian.requireCaptions && v.contentDetails.caption !== 'true') continue // owner: only translated movies
+          if (v.contentDetails.contentRating?.ytRating === 'ytAgeRestricted') continue // 18+ on YouTube
+        }
         const title = v.snippet.title || ''
         let comedianId
         if (src.personal) comedianId = `yt-${src.comedian.id}`
@@ -172,14 +199,14 @@ async function syncSource(src) {
           // A club comedian's first picture is a frame from one of their videos (an admin can change it).
           await ensureComedian(comedianId, c ? c.name : CLUB.name, c ? bestThumb(v.snippet.thumbnails) : bestThumb(channel.snippet.thumbnails), false)
         }
-        const type = dur <= SHORT_MAX_SEC ? 'short' : 'standup'
+        const type = isMovies ? 'movie' : dur <= SHORT_MAX_SEC ? 'short' : 'standup'
         const url = `https://www.youtube.com/watch?v=${v.id}`
         const published = Timestamp.fromDate(new Date(v.snippet.publishedAt))
         const doc = {
           type,
           title: title.slice(0, 80),
           description: (v.snippet.description || '').slice(0, 400),
-          category: type === 'short' ? 'שורטס' : 'סטנדאפ',
+          category: type === 'short' ? 'שורטס' : type === 'movie' ? genreFor(v.snippet, src.comedian.defaultGenre) : 'סטנדאפ',
           comedianId,
           access: 'free',
           poster: bestThumb(v.snippet.thumbnails),
@@ -203,7 +230,12 @@ async function syncSource(src) {
             poster: doc.poster,
             video: doc.video,
             source: 'youtube',
-            youtube: { durationSec: dur, publishedAt: published, ...(doc.subtitles ? { subtitles: doc.subtitles } : {}) },
+            youtube: {
+              durationSec: dur,
+              publishedAt: published,
+              tags: (v.snippet.tags || []).slice(0, 20),
+              ...(doc.subtitles ? { subtitles: doc.subtitles } : {}),
+            },
             status: 'ytpending',
             createdAt: FieldValue.serverTimestamp(),
           })
