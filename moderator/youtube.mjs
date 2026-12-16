@@ -103,7 +103,8 @@ async function syncSource(src) {
   const uploads = channel.contentDetails.relatedPlaylists.uploads
 
   // Walk the uploads (newest first) until we reach what an earlier run already covered.
-  const stopAt = state.newestPublishedAt ? Date.parse(state.newestPublishedAt) - 3 * 86400e3 : 0
+  // Until the first full pass is done (backfillDone), always walk the whole channel.
+  const stopAt = state.backfillDone && state.newestPublishedAt ? Date.parse(state.newestPublishedAt) - 3 * 86400e3 : 0
   const wanted = []
   let newest = state.newestPublishedAt || null
   let pageToken
@@ -170,7 +171,13 @@ async function syncSource(src) {
     await batch.commit()
   }
   await stateRef.set(
-    { name: src.name, channelId: src.channelId, newestPublishedAt: newest, lastRunAt: FieldValue.serverTimestamp() },
+    {
+      name: src.name,
+      channelId: src.channelId,
+      newestPublishedAt: newest,
+      backfillDone: Boolean(state.backfillDone) || fresh.length <= MAX_NEW_PER_RUN,
+      lastRunAt: FieldValue.serverTimestamp(),
+    },
     { merge: true },
   )
   console.log(`youtube: ${src.name}: +${added} (skipped ${skipped}, ${fresh.length - batchIds.length} left for next run)`)
