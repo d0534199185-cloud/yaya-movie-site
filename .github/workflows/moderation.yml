@@ -21,9 +21,13 @@ on:
         type: boolean
         default: false
       yt_discover:
-        description: 'One-off: analyze Comedy Bar titles'
+        description: 'One-off: look for comedians on YouTube'
         type: boolean
         default: false
+      names:
+        description: 'Comedian names for yt_discover (comma separated)'
+        type: string
+        default: ''
       diagnose:
         description: 'List catalog videos and check each one can be read'
         type: boolean
@@ -96,6 +100,7 @@ jobs:
         working-directory: moderator
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          NAMES: ${{ inputs.names }}
         run: node yt-discover.mjs
 
       - name: Gift PRO to the first 25 sign-ups
