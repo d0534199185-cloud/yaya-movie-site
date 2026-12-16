@@ -77,5 +77,9 @@ export const COMEDIANS = [
   { id: 'underdos', name: 'אנדרדוס', channelId: 'UCBgrXv7RnYqMA3oKIY033AQ' },
   { id: 'yair-yaakobi', name: 'יאיר יעקבי', channelId: 'UC7g8OIE6BXD-dECXDL6BGow' },
   { id: 'nadav-naveh', name: 'נדב נוה', aliases: ['נדב נווה'], channelId: 'UCiGXQyV2DMEFyt1agByOQEA' },
+  // Foreign comedians (owner's request, 16.12.2026): official channels only, with Hebrew
+  // subtitles turned on in the player (YouTube's captions / auto-translate).
+  // Kevin Hart: his own Laugh Out Loud Network channel, only videos with his name in the title.
+  { id: 'kevin-hart', name: 'קווין הארט', channelId: 'UCLRmIdRJgLfmdpJufmBhBuA', titleIncludes: ['Kevin Hart'], subtitles: 'he' },
   { id: 'yohay-sponder', name: 'יוחאי ספונדר', channelId: 'UC-9wDB8k1WRfMKnHk3XW4Qw' },
 ]

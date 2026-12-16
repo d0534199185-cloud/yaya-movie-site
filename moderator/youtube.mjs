@@ -105,7 +105,10 @@ async function syncSource(src) {
   const channel = ch.items?.[0]
   if (!channel) throw new Error(`channel ${src.channelId} not found`)
   const uploads = channel.contentDetails.relatedPlaylists.uploads
-  if (src.personal) await ensureComedian(`yt-${src.comedian.id}`, src.comedian.name, bestThumb(channel.snippet.thumbnails), true)
+  if (src.personal) {
+    const shared = src.comedian.titleIncludes?.length // a network's logo is not the comedian's picture
+    await ensureComedian(`yt-${src.comedian.id}`, src.comedian.name, shared ? null : bestThumb(channel.snippet.thumbnails), !shared)
+  }
 
   const backfilling = !state.backfillDone
   let pageToken = backfilling ? state.cursor || undefined : undefined
@@ -114,6 +117,7 @@ async function syncSource(src) {
   let added = 0
   let pages = 0
   let reachedEnd = false
+  let firstThumb = null
 
   while (pages < PAGES_PER_SOURCE_PER_RUN) {
     if (!canRead(150) || !canWrite(120)) {
@@ -131,6 +135,9 @@ async function syncSource(src) {
         old = true
         break
       }
+      // A shared channel (e.g. Kevin Hart's network): only videos with the comedian's name.
+      const inc = src.comedian?.titleIncludes
+      if (inc?.length && !inc.some((w) => (it.snippet.title || '').toLowerCase().includes(w.toLowerCase()))) continue
       ids.push(it.contentDetails.videoId)
     }
     // Already in the app, or deleted by an admin? (2 reads per video)
@@ -171,9 +178,11 @@ async function syncSource(src) {
           durationSec: dur,
           video: { status: 'ready', provider: 'youtube', youtubeId: v.id, url, source: url },
           source: 'youtube',
+          ...(src.comedian?.subtitles ? { subtitles: src.comedian.subtitles } : {}),
           publishedAt: published,
           createdAt: published,
         }
+        if (!firstThumb) firstThumb = bestThumb(v.snippet.thumbnails)
         batch.set(db.doc(`content/yt_${v.id}`), doc)
         newEntries.push(entryOf(`yt_${v.id}`, doc))
         n += 1
@@ -188,6 +197,17 @@ async function syncSource(src) {
     if (old || !pageToken) {
       reachedEnd = !pageToken
       break
+    }
+  }
+
+  // A comedian from a shared channel gets a frame from their own video as a picture.
+  if (src.comedian?.titleIncludes?.length && firstThumb) {
+    const ref = db.doc(`comedians/yt-${src.comedian.id}`)
+    const snap = await ref.get()
+    budget.reads += 1
+    if (snap.exists && !snap.data().photo) {
+      await ref.update({ photo: firstThumb })
+      budget.writes += 1
     }
   }
 
