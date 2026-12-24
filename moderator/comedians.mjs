@@ -103,6 +103,7 @@ export const COMEDIANS = [
   { id: 'moadon-layla', name: 'מועדון לילה', channelId: 'UCJMjxRhbvdUv06uXH-dRtnA' },
   { id: 'moty-aharonovich', name: "מוטי אהרונוביץ'", aliases: ['מוטי אהרונוביץ'], channelId: 'UCvF-A-ns_aztyTqraBXFXqg' }, // @motyaharo
   { id: 'guy-hochman', name: 'גיא הוכמן', aliases: ['גאי הוכמן'], channelId: 'UC84elJILaMjDNqGIEIX_Gbg' }, // @niceguyisrael
+  { id: 'omer-koly', name: 'עומר קולי', channelId: 'UCV4B7YRAbOFLdxEzEJUngeg' }, // @omerkoly
   // Rabbis' channels (owner, 24.12.2026): long talks go to the Stand-up tab.
   // הרב ליאור גלזר has 12,486 videos: all his shorts (Shorts playlist) + long ones from the last year only.
   { id: 'lior-glazer', name: 'הרב ליאור גלזר', aliases: ['הרב גלזר'], channelId: 'UCPN5dUxxNyashiA9YTg-d-A', maxAgeDays: 365, shortsAll: true }, // @glazerland
