@@ -109,7 +109,9 @@ async function syncSource(src) {
   const ch = await yt('channels', { part: 'snippet,contentDetails', id: src.channelId })
   const channel = ch.items?.[0]
   if (!channel) throw new Error(`channel ${src.channelId} not found`)
-  const uploads = channel.contentDetails.relatedPlaylists.uploads
+  // A comedian's Shorts playlist ("UUSH…", YouTube's own) when only their shorts are wanted from it.
+  const uploads = src.playlist || channel.contentDetails.relatedPlaylists.uploads
+  const maxAgeCut = !src.onlyShorts && src.comedian?.maxAgeDays ? Date.now() - src.comedian.maxAgeDays * 86400e3 : 0
   if (src.personal) {
     const shared = src.comedian.titleIncludes?.length // a network's logo is not the comedian's picture
     await ensureComedian(`yt-${src.comedian.id}`, src.comedian.name, shared ? null : bestThumb(channel.snippet.thumbnails), !shared, src.comedian.channelType || 'standup')
@@ -123,6 +125,7 @@ async function syncSource(src) {
   let pages = 0
   let reachedEnd = false
   let firstThumb = null
+  let ageEnd = false
 
   // A shared channel is mostly skipped by title (no Firestore cost), so it may read more pages.
   const maxPages = src.comedian?.titleIncludes?.length ? 50 : PAGES_PER_SOURCE_PER_RUN
@@ -140,6 +143,12 @@ async function syncSource(src) {
       if (!newest || Date.parse(at) > Date.parse(newest)) newest = at
       if (stopAt && Date.parse(at) < stopAt) {
         old = true
+        break
+      }
+      if (maxAgeCut && Date.parse(at) < maxAgeCut) {
+        // Older than the owner wants from this channel: the first pass ends here.
+        old = true
+        ageEnd = true
         break
       }
       // A shared channel (e.g. Kevin Hart's network): only videos with the comedian's name.
@@ -168,6 +177,7 @@ async function syncSource(src) {
       for (const v of vids.items) {
         const dur = seconds(v.contentDetails.duration)
         if (v.status.privacyStatus !== 'public' || v.status.embeddable === false || v.snippet.liveBroadcastContent !== 'none' || !dur) continue
+        if (src.onlyShorts && dur > SHORT_MAX_SEC) continue
         const isMovies = src.comedian?.kind === 'movies'
         if (isMovies) {
           if (dur < MOVIE_MIN_SEC) continue // trailers and clips
@@ -250,6 +260,10 @@ async function syncSource(src) {
       }
     }
     pageToken = page.nextPageToken
+    if (ageEnd) {
+      reachedEnd = true
+      break
+    }
     if (old || !pageToken) {
       reachedEnd = !pageToken
       break
@@ -288,6 +302,14 @@ async function syncSource(src) {
 const SOURCES = [
   { id: 'comedy-bar', channelId: COMEDY_BAR, personal: false },
   ...COMEDIANS.filter((c) => c.channelId).map((c) => ({ id: `ch-${c.id}`, channelId: c.channelId, personal: true, comedian: c })),
+  ...COMEDIANS.filter((c) => c.channelId && c.shortsAll).map((c) => ({
+    id: `sh-${c.id}`,
+    channelId: c.channelId,
+    playlist: `UUSH${c.channelId.slice(2)}`,
+    onlyShorts: true,
+    personal: true,
+    comedian: c,
+  })),
 ]
 
 // Newly added comedians first (so a request like "add X" shows up today), then the rest.

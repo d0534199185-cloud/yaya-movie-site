@@ -103,6 +103,11 @@ export const COMEDIANS = [
   { id: 'moadon-layla', name: 'מועדון לילה', channelId: 'UCJMjxRhbvdUv06uXH-dRtnA' },
   { id: 'moty-aharonovich', name: "מוטי אהרונוביץ'", aliases: ['מוטי אהרונוביץ'], channelId: 'UCvF-A-ns_aztyTqraBXFXqg' }, // @motyaharo
   { id: 'guy-hochman', name: 'גיא הוכמן', aliases: ['גאי הוכמן'], channelId: 'UC84elJILaMjDNqGIEIX_Gbg' }, // @niceguyisrael
+  // Rabbis' channels (owner, 24.12.2026): long talks go to the Stand-up tab.
+  // הרב ליאור גלזר has 12,486 videos: all his shorts (Shorts playlist) + long ones from the last year only.
+  { id: 'lior-glazer', name: 'הרב ליאור גלזר', aliases: ['הרב גלזר'], channelId: 'UCPN5dUxxNyashiA9YTg-d-A', maxAgeDays: 365, shortsAll: true }, // @glazerland
+  { id: 'yaakov-hamo', name: 'יעקב חמו', channelId: 'UC1qzhi2adUbwEmJcRsuyuPw' },
+  // הרב שמעון פרץ: waiting for the owner's link.
   // Not added (24.12.2026): שלום אסייג, אדיר מילר – no official channel (fan pages only);
   // דניאל אסייג – unclear which channel is the comedian's.
   // Foreign comedians (owner's request, 16.12.2026): official channels only, with Hebrew
