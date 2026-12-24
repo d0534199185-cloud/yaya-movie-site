@@ -95,6 +95,16 @@ export const COMEDIANS = [
   { id: 'kan-archive', name: 'כאן ארכיון', channelId: 'UCNeddAJjp9vxE4gcuQlc4WA', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
   { id: 'israel-film-service', name: 'שירות הסרטים הישראלי', channelId: 'UCo4fro-KAajzWRUpUWz-BJQ', kind: 'movies', channelType: 'movies', moderated: true, defaultGenre: 'דוקומנטרי' },
   { id: 'benhak', name: 'דיבוב מצחיק', channelId: 'UCtW57MnVTV4u5_vJI_wIApw' }, // @benhak, owner's request
+  // Added by the owner, 24.12.2026.
+  { id: 'daniel-chen', name: 'דניאל חן', channelId: 'UCNtIec80_4cJgyr8qRvbvwQ' }, // @danielstandup
+  { id: 'mia-dagan', name: 'מיה דגן', channelId: 'UCyuST5tDBibMjcJ-9ysCvdQ' }, // הערוץ הרשמי
+  { id: 'ori-broyer', name: 'אורי ברויר', channelId: 'UCsxjrDzfTIdKYWpWSe1p8mw' }, // @oribroyer
+  { id: 'israel-katorza', name: 'ישראל קטורזה', channelId: 'UC8L-3VksLmvt3b77icz_cBA' },
+  { id: 'moadon-layla', name: 'מועדון לילה', channelId: 'UCJMjxRhbvdUv06uXH-dRtnA' },
+  { id: 'moty-aharonovich', name: "מוטי אהרונוביץ'", aliases: ['מוטי אהרונוביץ'], channelId: 'UCvF-A-ns_aztyTqraBXFXqg' }, // @motyaharo
+  { id: 'guy-hochman', name: 'גיא הוכמן', aliases: ['גאי הוכמן'], channelId: 'UC84elJILaMjDNqGIEIX_Gbg' }, // @niceguyisrael
+  // Not added (24.12.2026): שלום אסייג, אדיר מילר – no official channel (fan pages only);
+  // דניאל אסייג – unclear which channel is the comedian's.
   // Foreign comedians (owner's request, 16.12.2026): official channels only, with Hebrew
   // subtitles turned on in the player (YouTube's captions / auto-translate).
   // Kevin Hart: his own Laugh Out Loud Network channel, only videos with his name in the title.
