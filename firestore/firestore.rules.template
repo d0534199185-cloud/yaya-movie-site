@@ -57,6 +57,7 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if false;
       allow create, update: if signedIn()
+        && request.auth.token.email_verified == true
         && email == request.auth.token.email.lower()
         && request.resource.data.keys().hasOnly(['uid'])
         && request.resource.data.uid == me();
