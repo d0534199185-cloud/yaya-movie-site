@@ -173,6 +173,21 @@ service cloud.firestore {
         || (signedIn() && resource.data.uid == me() && resource.data.status == 'pending');
     }
 
+    // ── Crash reports: the app writes them (even before sign-in, and even when it
+    // cannot start); only the admin reads or deletes. No personal details. ──
+    match /clientErrors/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['kind', 'message', 'stack', 'ua', 'webview', 'build', 'where', 'at'])
+        && str(request.resource.data.kind, 20)
+        && str(request.resource.data.message, 600)
+        && str(request.resource.data.get('stack', ''), 2000)
+        && str(request.resource.data.get('ua', ''), 400)
+        && str(request.resource.data.get('webview', ''), 20)
+        && str(request.resource.data.get('build', ''), 20)
+        && str(request.resource.data.get('where', ''), 200)
+        && request.resource.data.at is timestamp;
+      allow read, delete: if isAdmin();
+    }
+
     // ── Moderation settings: everyone signed in reads, only the admin writes ──
     match /settings/{id} {
       allow read: if signedIn();
