@@ -28,6 +28,10 @@ on:
         description: 'One-off: create Firestore indexes'
         type: boolean
         default: false
+      enable_email_auth:
+        description: 'One-off: turn on Email/Password sign-in'
+        type: boolean
+        default: false
       yt_discover:
         description: 'One-off: look for comedians on YouTube'
         type: boolean
@@ -114,6 +118,11 @@ jobs:
         if: inputs.setup_indexes
         working-directory: moderator
         run: node create-indexes.mjs
+
+      - name: Turn on Email/Password sign-in (one-off)
+        if: inputs.enable_email_auth
+        working-directory: moderator
+        run: node enable-email-auth.mjs
 
       - name: YouTube discovery (one-off)
         if: inputs.yt_discover
